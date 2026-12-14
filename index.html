@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tiendas con Latte</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+  integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<style>
+  :root { --cafe: #6f4e37; --texto: #222; --suave: #777; --borde: #e6e6e6; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--texto); }
+  #mapa { position: fixed; inset: 0; }
+
+  .panel {
+    position: fixed; top: 16px; left: 16px; z-index: 1000; width: 300px; max-height: calc(100% - 32px);
+    display: flex; flex-direction: column; background: #fff; border-radius: 14px;
+    box-shadow: 0 4px 24px rgba(0,0,0,.12); overflow: hidden;
+  }
+  .cabecera { padding: 16px 18px 12px; border-bottom: 1px solid var(--borde); cursor: default; }
+  .cabecera h1 { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: -.01em; }
+  .cabecera p { margin: 2px 0 0; font-size: 13px; color: var(--suave); }
+  .lista { list-style: none; margin: 0; padding: 6px; overflow-y: auto; }
+  .lista button {
+    all: unset; box-sizing: border-box; display: block; width: 100%; padding: 9px 12px; border-radius: 8px; cursor: pointer;
+  }
+  .leaflet-tile-pane { filter: grayscale(1) contrast(.9) brightness(1.05); }
+  .lista button:hover, .lista button:focus-visible, .lista button.activa { background: #f5f1ee; }
+  .lista strong { display: block; font-size: 14px; font-weight: 500; }
+  .lista span { display: block; font-size: 12px; color: var(--suave); margin-top: 1px; }
+
+  .pin { width: 16px; height: 16px; border-radius: 50%; background: var(--cafe); border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+
+  .leaflet-popup-content-wrapper { border-radius: 12px; }
+  .leaflet-popup-content { margin: 14px 16px; min-width: 210px; }
+  .pop h2 { margin: 0 0 3px; font-size: 15px; font-weight: 600; }
+  .pop p { margin: 0 0 12px; font-size: 13px; color: var(--suave); }
+  .pop .botones { display: flex; gap: 6px; }
+  .pop a {
+    flex: 1; text-align: center; padding: 8px 10px; border-radius: 8px; font-size: 13px; font-weight: 500;
+    text-decoration: none; border: 1px solid var(--borde); color: var(--texto);
+  }
+  .pop a.principal { background: var(--cafe); border-color: var(--cafe); color: #fff; }
+
+  @media (max-width: 640px) {
+    .panel { top: auto; bottom: 12px; left: 12px; right: 12px; width: auto; max-height: 45%; }
+    .cabecera { cursor: pointer; }
+    .cabecera p::after { content: " · toca para ver la lista"; }
+    .panel.plegado .lista { display: none; }
+    .panel:not(.plegado) .cabecera p::after { content: " · toca para ocultar"; }
+  }
+</style>
+</head>
+<body>
+<div id="mapa"></div>
+
+<aside class="panel plegado" id="panel">
+  <div class="cabecera" id="cabecera">
+    <h1>Tiendas con Latte</h1>
+    <p id="conteo"></p>
+  </div>
+  <ul class="lista" id="lista"></ul>
+</aside>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+  integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="tiendas.js"></script>
+<script>
+  const mapa = L.map("mapa", { zoomControl: false });
+  L.control.zoom({ position: "topright" }).addTo(mapa);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+  }).addTo(mapa);
+
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const icono = L.divIcon({ className: "", html: '<div class="pin"></div>', iconSize: [16, 16], iconAnchor: [8, 8], popupAnchor: [0, -10] });
+  const lista = document.getElementById("lista");
+  const panel = document.getElementById("panel");
+  const botones = [];
+  const puntos = [];
+
+  TIENDAS.forEach((t, i) => {
+    const coord = `${t.lat},${t.lng}`;
+    const ver = `https://www.google.com/maps/search/?api=1&query=${coord}`;
+    const ir = `https://www.google.com/maps/dir/?api=1&destination=${coord}`;
+    const marcador = L.marker([t.lat, t.lng], { icon: icono, title: t.nombre }).addTo(mapa).bindPopup(
+      `<div class="pop"><h2>${esc(t.nombre)}</h2><p>${esc(t.direccion)}</p>
+       <div class="botones">
+         <a class="principal" href="${ir}" target="_blank" rel="noopener">Cómo llegar</a>
+         <a href="${ver}" target="_blank" rel="noopener">Google Maps</a>
+       </div></div>`
+    );
+    puntos.push([t.lat, t.lng]);
+
+    const li = document.createElement("li");
+    const b = document.createElement("button");
+    b.innerHTML = `<strong>${esc(t.nombre)}</strong><span>${esc(t.direccion)}</span>`;
+    b.addEventListener("click", () => {
+      mapa.flyTo([t.lat, t.lng], 16, { duration: 0.6 });
+      marcador.openPopup();
+      if (matchMedia("(max-width: 640px)").matches) panel.classList.add("plegado");
+    });
+    marcador.on("popupopen", () => botones.forEach((x, j) => x.classList.toggle("activa", j === i)));
+    marcador.on("popupclose", () => b.classList.remove("activa"));
+    botones.push(b);
+    li.appendChild(b);
+    lista.appendChild(li);
+  });
+
+  document.getElementById("conteo").textContent = `${TIENDAS.length} ubicaciones`;
+  document.getElementById("cabecera").addEventListener("click", () => panel.classList.toggle("plegado"));
+  const movil = matchMedia("(max-width: 640px)").matches;
+  mapa.fitBounds(puntos, movil
+    ? { paddingTopLeft: [30, 30], paddingBottomRight: [30, 110] }
+    : { paddingTopLeft: [350, 40], paddingBottomRight: [40, 40] });
+</script>
+</body>
+</html>
